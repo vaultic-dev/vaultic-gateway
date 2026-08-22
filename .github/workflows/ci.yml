@@ -1,0 +1,88 @@
+name: CI
+
+# Single pipeline, triggered only by a push landing on main (i.e. a PR merge) or a manual
+# workflow_dispatch -- every run does typecheck+build+test, and a run that bumps package.json's
+# version additionally publishes to npm (via Trusted Publishing/OIDC) and tags the release -- see
+# the "Publish" step below for the version-already-published guard that makes this safe to run on
+# every push to main, not just release commits.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history (incl. tags) -- needed so the "does v<version> already exist" tag check
+          # below works, and so the final `git push origin <tag>` has something to push against.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          # Node >= 22.14 is needed for npm's Trusted Publishing (OIDC) on the publish step;
+          # using it for the whole job (not just publish) keeps this to one Node version instead
+          # of two setup-node steps.
+          node-version: 22
+          cache: npm
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      # Everything below only runs on a push to main, or a manual workflow_dispatch (the
+      # documented fallback for retrying a publish without touching package.json again).
+      - name: Check if this version needs publishing
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        id: pkg
+        run: |
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "name=$(node -p "require('./package.json').name")" >> "$GITHUB_OUTPUT"
+
+      - name: Check this version isn't already on npm
+        if: steps.pkg.outcome == 'success'
+        run: |
+          if npm view "${{ steps.pkg.outputs.name }}@${{ steps.pkg.outputs.version }}" version >/dev/null 2>&1; then
+            echo "${{ steps.pkg.outputs.name }}@${{ steps.pkg.outputs.version }} is already published -- nothing to do."
+            exit 0
+          fi
+          echo "proceed=true" >> "$GITHUB_ENV"
+
+      # Trusted Publishing needs npm CLI >= 11.5.1; the bundled CLI on setup-node@v4's node-22
+      # image isn't guaranteed to be new enough yet.
+      - name: Ensure npm CLI supports Trusted Publishing (needs >= 11.5.1)
+        if: env.proceed == 'true'
+        run: npm install -g npm@latest
+
+      # No NODE_AUTH_TOKEN / NPM_TOKEN here -- npm detects the OIDC token this workflow's
+      # `id-token: write` permission lets it mint and exchanges it for a short-lived publish
+      # token itself. This repo is public, so npm's automatic provenance also kicks in.
+      - name: Publish to npm
+        if: env.proceed == 'true'
+        run: npm publish --provenance
+
+      - name: Tag this release
+        if: env.proceed == 'true'
+        run: |
+          TAG="v${{ steps.pkg.outputs.version }}"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "$TAG already exists locally -- skipping (probably a workflow_dispatch re-run)."
+          else
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi

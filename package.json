@@ -1,0 +1,59 @@
+{
+  "name": "@vaultic-dev/gateway",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Outbound-only relay process for Vaultic provider-assisted rotation — run it inside a private network so rotation can reach a database the Vaultic server has no route to.",
+  "license": "Apache-2.0",
+  "bin": {
+    "vaultic-gateway": "dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vaultic-dev/vaultic-gateway.git"
+  },
+  "homepage": "https://github.com/vaultic-dev/vaultic-gateway#readme",
+  "bugs": {
+    "url": "https://github.com/vaultic-dev/vaultic-gateway/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev": "tsx watch src/cli.ts",
+    "start": "node dist/cli.js",
+    "test": "vitest run",
+    "release": "node scripts/release.mjs",
+    "gateway:publish": "node scripts/release.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-iam": "^3.700.0",
+    "@azure/identity": "^4.5.0",
+    "google-auth-library": "^11.0.2",
+    "ipaddr.js": "^2.4.0",
+    "mssql": "^12.7.0",
+    "mysql2": "^3.11.4",
+    "pg": "^8.13.1",
+    "redis": "^4.7.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/mssql": "^12.3.0",
+    "@types/node": "^22.7.5",
+    "@types/pg": "^8.11.10",
+    "@types/ws": "^8.5.13",
+    "tsup": "^8.3.0",
+    "tsx": "^4.19.1",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.2"
+  }
+}
