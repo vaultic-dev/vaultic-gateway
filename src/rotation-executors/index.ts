@@ -8,3 +8,4 @@
  * canonical/original copy and its own tests.
  */
 export * from './rotation/index.js';
+export * from './dynamic/index.js';

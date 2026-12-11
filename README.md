@@ -7,6 +7,12 @@ then finds out about rotation commands scoped to it — by WebSocket push where 
 it, falling back to interval polling where it doesn't — and runs them locally, using the same
 rotation-executor logic the server runs in-process for a non-Gateway-routed rotation.
 
+It also relays **dynamic secrets** (command kinds `lease_validate`, `lease_create`, `lease_renew`,
+`lease_revoke`): per-lease Postgres roles and AWS STS sessions are created and destroyed from
+inside the private network, using the vendored `src/rotation-executors/dynamic/` providers.
+Gateways older than this release fail those commands, so upgrade before assigning a Gateway to
+an environment that has dynamic secrets.
+
 This repo holds the Gateway only. The server, web app, and the rest of Vaultic live in the main
 [vaultic-dev/open-vaultic](https://github.com/vaultic-dev/open-vaultic) repo.
 

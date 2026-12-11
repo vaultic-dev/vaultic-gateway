@@ -1,17 +1,32 @@
-import { executeRotation, retireRotation } from './rotation-executors/index.js';
+import {
+  executeRotation,
+  retireRotation,
+  validateDynamicRoot,
+  createDynamicLease,
+  renewDynamicLease,
+  revokeDynamicLease,
+} from './rotation-executors/index.js';
 import type { GatewayConfig } from './config.js';
+
+/** Rotation commands carry the secret's values; dynamic-secret (`lease_*`) commands carry the
+ *  provider input itself — settings, the root credential, and the per-kind fields (leaseId/
+ *  ttlSeconds/expiresAt, externalId/newExpiresAt, revocationData). */
+export type CommandKind = 'execute' | 'retire' | 'lease_validate' | 'lease_create' | 'lease_renew' | 'lease_revoke';
 
 export interface ClaimedCommand {
   id: string;
-  kind: 'execute' | 'retire';
+  kind: CommandKind;
   provider: string;
   secretKey: string;
   options: Record<string, string | undefined>;
   payload: {
     key: string;
-    currentValue: string;
+    currentValue?: string;
     previousValue?: string;
-    options: Record<string, string | undefined>;
+    options?: Record<string, string | undefined>;
+    settings?: Record<string, unknown>;
+    rootCredential?: Record<string, string>;
+    [field: string]: unknown;
   };
 }
 
@@ -52,19 +67,34 @@ async function complete(
  *  vaultic-dev/vaultic's packages/rotation-executors, bundled in at build time (see
  *  src/rotation-executors/index.ts's own doc comment). */
 async function runCommand(command: ClaimedCommand): Promise<Record<string, unknown>> {
-  if (command.kind === 'execute') {
-    return executeRotation(command.provider, {
-      key: command.payload.key,
-      currentValue: command.payload.currentValue,
-      options: command.payload.options,
-    }) as unknown as Promise<Record<string, unknown>>;
+  const p = command.payload;
+  switch (command.kind) {
+    case 'execute':
+      return executeRotation(command.provider, {
+        key: p.key,
+        currentValue: p.currentValue!,
+        options: p.options ?? {},
+      }) as unknown as Promise<Record<string, unknown>>;
+    case 'retire':
+      return retireRotation(command.provider, {
+        key: p.key,
+        previousValue: p.previousValue!,
+        currentValue: p.currentValue!,
+        options: p.options ?? {},
+      }) as unknown as Promise<Record<string, unknown>>;
+    // Dynamic secrets: the payload *is* the provider input (see the main repo's
+    // packages/server/src/lib/dynamic-secrets.ts), so it's passed straight through.
+    case 'lease_validate':
+      return validateDynamicRoot(command.provider, p as never) as unknown as Promise<Record<string, unknown>>;
+    case 'lease_create':
+      return createDynamicLease(command.provider, p as never) as unknown as Promise<Record<string, unknown>>;
+    case 'lease_renew':
+      return renewDynamicLease(command.provider, p as never) as unknown as Promise<Record<string, unknown>>;
+    case 'lease_revoke':
+      return revokeDynamicLease(command.provider, p as never) as unknown as Promise<Record<string, unknown>>;
+    default:
+      throw new Error(`Unsupported command kind "${String(command.kind)}" — upgrade this Gateway.`);
   }
-  return retireRotation(command.provider, {
-    key: command.payload.key,
-    previousValue: command.payload.previousValue!,
-    currentValue: command.payload.currentValue,
-    options: command.payload.options,
-  }) as unknown as Promise<Record<string, unknown>>;
 }
 
 /** Claims and runs at most one pending command, end to end (claim -> execute -> report result).
