@@ -3,7 +3,7 @@
  * own private network (e.g. a VPC with no inbound route from wherever the Vaultic server is
  * hosted). It pairs with a workspace (see pairing.ts, mirroring the CLI's device-code login),
  * then finds out about rotation commands scoped to it — by WebSocket push where the network
- * allows it, falling back to interval polling where it doesn't (see run.ts, config.ts's
+ * allows it, falling back to long-polling where it doesn't (see run.ts, config.ts's
  * `transport`/GATEWAY_TRANSPORT) — and runs them locally using the exact same rotation-executor
  * code the server runs in-process for a non-Gateway-routed rotation — the same ALTER ROLE/ACL/
  * cloud-API logic either way, just executed from wherever it can actually reach the target. See

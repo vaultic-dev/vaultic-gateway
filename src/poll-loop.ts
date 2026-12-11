@@ -34,10 +34,20 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function claimNext(config: GatewayConfig, token: string): Promise<ClaimedCommand | null> {
-  const res = await fetch(`${config.serverUrl}/gateways/commands/claim`, {
+/** How long a polling claim asks the server to hold the request open waiting for a command. */
+export const LONG_POLL_WAIT_SECONDS = 25;
+/** Extra client-side margin on top of the server's wait before the request is abandoned. */
+const LONG_POLL_CLIENT_MARGIN_MS = 15_000;
+/** An empty long-poll answer faster than this means the server didn't hold it (older server
+ *  without long-poll support, or a proxy cutting it short) -- back off instead of spinning. */
+const MIN_LONG_POLL_MS = 1_000;
+
+async function claimNext(config: GatewayConfig, token: string, waitSeconds: number): Promise<ClaimedCommand | null> {
+  const query = waitSeconds > 0 ? `?wait=${waitSeconds}` : '';
+  const res = await fetch(`${config.serverUrl}/gateways/commands/claim${query}`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(waitSeconds * 1000 + LONG_POLL_CLIENT_MARGIN_MS),
   });
   if (!res.ok) {
     throw new Error(`Claim request failed: HTTP ${res.status}`);
@@ -108,9 +118,10 @@ export async function claimAndRunOnce(
   config: GatewayConfig,
   token: string,
   log: (message: string) => void = console.log,
-  logError: (message: string, err: unknown) => void = console.error
+  logError: (message: string, err: unknown) => void = console.error,
+  waitSeconds = 0
 ): Promise<boolean> {
-  const command = await claimNext(config, token);
+  const command = await claimNext(config, token, waitSeconds);
   if (!command) return false;
 
   log(`Claimed command ${command.id} (${command.kind} ${command.provider} for "${command.secretKey}")`);
@@ -126,9 +137,13 @@ export async function claimAndRunOnce(
   return true;
 }
 
-/** The Gateway's polling transport: check for a pending command, run it locally, sleep, repeat
- *  — forever. Never throws; a single poll's failure is logged and the loop continues, since one
- *  transient network blip talking to the server shouldn't take the whole Gateway process down. */
+/** The Gateway's polling transport: a long-poll loop. Each claim asks the server to hold the
+ *  request open up to LONG_POLL_WAIT_SECONDS until a command shows up, so a command is picked up
+ *  almost as soon as it's created without hammering the server with frequent requests. On an error
+ *  (or a server that answers immediately because it predates long-poll) it waits
+ *  `config.pollIntervalMs` before asking again. Never throws; a single poll's failure is logged and
+ *  the loop continues, since one transient network blip talking to the server shouldn't take the
+ *  whole Gateway process down. */
 export async function runPollLoop(
   config: GatewayConfig,
   token: string,
@@ -136,11 +151,13 @@ export async function runPollLoop(
   logError: (message: string, err: unknown) => void = console.error,
   shouldContinue: () => boolean = () => true
 ): Promise<void> {
-  log(`Polling ${config.serverUrl} every ${config.pollIntervalMs}ms...`);
+  log(`Long-polling ${config.serverUrl} for commands...`);
   while (shouldContinue()) {
+    const startedAt = Date.now();
     try {
-      const claimed = await claimAndRunOnce(config, token, log, logError);
-      if (claimed) continue; // check for another pending command immediately rather than sleeping
+      const claimed = await claimAndRunOnce(config, token, log, logError, LONG_POLL_WAIT_SECONDS);
+      if (claimed) continue; // check for another pending command immediately
+      if (Date.now() - startedAt >= MIN_LONG_POLL_MS) continue; // server held it; ask again right away
     } catch (e) {
       logError('Poll failed', e);
     }

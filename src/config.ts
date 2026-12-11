@@ -8,13 +8,14 @@ export interface GatewayConfig {
    *  directly — lets a restart skip re-pairing. Optional: with neither set, the process pairs
    *  fresh every boot and never persists the token anywhere. */
   tokenFile?: string;
+  /** Back-off before the next long-poll after an error, or when the server answers an empty
+   *  long-poll immediately (an older server without long-poll support). */
   pollIntervalMs: number;
   /** 'websocket'/'polling' pin the Gateway to that transport, no fallback either way -- a pinned
    *  'websocket' Gateway that can't connect keeps retrying the socket rather than silently
-   *  degrading to polling. 'auto' (the default) tries WebSocket first and falls back to polling
-   *  for the rest of the process's life the first time that connection fails or drops, since a
-   *  network that kills a WS connection once (a proxy idle-timeout, a locked-down egress
-   *  firewall) will keep doing so. */
+   *  degrading to polling. 'auto' (the default) uses WebSocket and reconnects when it drops; if
+   *  the WebSocket can't be opened (or keeps dying right after opening) it long-polls for a few
+   *  minutes, then tries WebSocket again -- see run.ts. */
   transport: GatewayTransport;
 }
 
