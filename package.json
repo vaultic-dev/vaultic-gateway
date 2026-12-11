@@ -1,6 +1,6 @@
 {
   "name": "@vaultic-dev/gateway",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Outbound-only relay process for Vaultic provider-assisted rotation — run it inside a private network so rotation can reach a database the Vaultic server has no route to.",
   "license": "Apache-2.0",
