@@ -1,3 +1,4 @@
+import { GATEWAY_VERSION, VERSION_HEADER } from './version.js';
 import { WebSocket } from 'ws';
 import type { GatewayConfig } from './config.js';
 import { claimAndRunOnce } from './poll-loop.js';
@@ -48,7 +49,7 @@ export function connectWebSocket(
 ): Promise<WebSocketSessionResult> {
   return new Promise(resolve => {
     const socket = new WebSocket(streamUrl(config.serverUrl), {
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${token}`, [VERSION_HEADER]: GATEWAY_VERSION },
       handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
     });
 

@@ -1,3 +1,4 @@
+import { GATEWAY_VERSION, VERSION_HEADER } from './version.js';
 import {
   executeRotation,
   retireRotation,
@@ -6,12 +7,13 @@ import {
   renewDynamicLease,
   revokeDynamicLease,
 } from './rotation-executors/index.js';
+import { runProxyRequest, type ProxyRequestPayload } from './http-proxy.js';
 import type { GatewayConfig } from './config.js';
 
 /** Rotation commands carry the secret's values; dynamic-secret (`lease_*`) commands carry the
  *  provider input itself — settings, the root credential, and the per-kind fields (leaseId/
  *  ttlSeconds/expiresAt, externalId/newExpiresAt, revocationData). */
-export type CommandKind = 'execute' | 'retire' | 'lease_validate' | 'lease_create' | 'lease_renew' | 'lease_revoke';
+export type CommandKind = 'execute' | 'retire' | 'lease_validate' | 'lease_create' | 'lease_renew' | 'lease_revoke' | 'proxy_request';
 
 export interface ClaimedCommand {
   id: string;
@@ -46,7 +48,7 @@ async function claimNext(config: GatewayConfig, token: string, waitSeconds: numb
   const query = waitSeconds > 0 ? `?wait=${waitSeconds}` : '';
   const res = await fetch(`${config.serverUrl}/gateways/commands/claim${query}`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', [VERSION_HEADER]: GATEWAY_VERSION },
     signal: AbortSignal.timeout(waitSeconds * 1000 + LONG_POLL_CLIENT_MARGIN_MS),
   });
   if (!res.ok) {
@@ -64,7 +66,7 @@ async function complete(
 ): Promise<void> {
   const res = await fetch(`${config.serverUrl}/gateways/commands/${commandId}/complete`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', [VERSION_HEADER]: GATEWAY_VERSION },
     body: JSON.stringify(body),
   });
   if (!res.ok) {
@@ -102,6 +104,9 @@ async function runCommand(command: ClaimedCommand): Promise<Record<string, unkno
       return renewDynamicLease(command.provider, p as never) as unknown as Promise<Record<string, unknown>>;
     case 'lease_revoke':
       return revokeDynamicLease(command.provider, p as never) as unknown as Promise<Record<string, unknown>>;
+    // Agent proxy: the payload is the fully-built outbound request (see ./http-proxy.ts).
+    case 'proxy_request':
+      return runProxyRequest(p as unknown as ProxyRequestPayload) as unknown as Promise<Record<string, unknown>>;
     default:
       throw new Error(`Unsupported command kind "${String(command.kind)}" — upgrade this Gateway.`);
   }
