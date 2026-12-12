@@ -69,6 +69,8 @@ export interface DynamicSecretProvider {
   /** "Test connection": proves the root credential works against the target. */
   validateRoot(input: DynamicSecretBaseInput): Promise<DynamicSecretSummary>;
   create(input: DynamicSecretCreateInput): Promise<DynamicSecretCreateResult>;
+  /** For providers whose renew support depends on the admin's settings (http-template). */
+  supportsRenew?(settings: DynamicSecretSettings): boolean;
   /** Absent when the credential's lifetime can't be extended (STS). */
   renew?(input: DynamicSecretRenewInput): Promise<DynamicSecretSummary>;
   /** Must be idempotent: revoking an already-gone identity succeeds. */

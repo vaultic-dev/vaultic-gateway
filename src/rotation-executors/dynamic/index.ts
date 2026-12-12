@@ -1,6 +1,18 @@
 import { BadRequest } from '../lib/errors.js';
 import { postgresDynamicProvider } from './postgres.js';
 import { awsStsAssumeRoleDynamicProvider } from './aws-sts.js';
+import { mysqlDynamicProvider } from './mysql.js';
+import { redisDynamicProvider } from './redis.js';
+import { sqlServerDynamicProvider } from './sqlserver.js';
+import { webhookDynamicProvider } from './webhook.js';
+import { mongodbAtlasDynamicProvider } from './mongodb-atlas.js';
+import { gcpImpersonationDynamicProvider } from './gcp-impersonation.js';
+import { cloudflareDynamicProvider } from './cloudflare.js';
+import { gitlabDynamicProvider } from './gitlab.js';
+import { sendgridDynamicProvider } from './sendgrid.js';
+import { elasticsearchDynamicProvider } from './elasticsearch.js';
+import { azureDynamicProvider } from './azure.js';
+import { httpTemplateDynamicProvider } from './http-template.js';
 import type {
   DynamicSecretBaseInput,
   DynamicSecretCreateInput,
@@ -15,7 +27,22 @@ import type {
 
 export * from './types.js';
 
-const PROVIDERS: DynamicSecretProvider[] = [postgresDynamicProvider, awsStsAssumeRoleDynamicProvider];
+const PROVIDERS: DynamicSecretProvider[] = [
+  postgresDynamicProvider,
+  awsStsAssumeRoleDynamicProvider,
+  mysqlDynamicProvider,
+  redisDynamicProvider,
+  sqlServerDynamicProvider,
+  webhookDynamicProvider,
+  mongodbAtlasDynamicProvider,
+  gcpImpersonationDynamicProvider,
+  cloudflareDynamicProvider,
+  gitlabDynamicProvider,
+  sendgridDynamicProvider,
+  elasticsearchDynamicProvider,
+  azureDynamicProvider,
+  httpTemplateDynamicProvider,
+];
 
 export const DYNAMIC_SECRET_PROVIDERS = PROVIDERS.map(p => p.name);
 
@@ -36,9 +63,11 @@ export interface DynamicProviderInfo {
   supportsRenew: boolean;
 }
 
-export function dynamicProviderInfo(name: string): DynamicProviderInfo {
+export function dynamicProviderInfo(name: string, settings?: unknown): DynamicProviderInfo {
   const p = providerOrThrow(name);
-  return { name: p.name, minTtlSeconds: p.minTtlSeconds, maxTtlSeconds: p.maxTtlSeconds, supportsRenew: Boolean(p.renew) };
+  const supportsRenew =
+    p.supportsRenew && settings ? p.supportsRenew(settings as DynamicSecretSettings) : Boolean(p.renew);
+  return { name: p.name, minTtlSeconds: p.minTtlSeconds, maxTtlSeconds: p.maxTtlSeconds, supportsRenew };
 }
 
 export function validateDynamicSettings(provider: string, settings: unknown): DynamicSecretSettings {
