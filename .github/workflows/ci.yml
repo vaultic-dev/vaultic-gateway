@@ -1,10 +1,9 @@
 name: CI
 
-# Single pipeline, triggered only by a push landing on main (i.e. a PR merge) or a manual
-# workflow_dispatch -- every run does typecheck+build+test, and a run that bumps package.json's
-# version additionally publishes to npm (via Trusted Publishing/OIDC) and tags the release -- see
-# the "Publish" step below for the version-already-published guard that makes this safe to run on
-# every push to main, not just release commits.
+# Single pipeline. Every push/PR runs typecheck+build+test. Every push to main (a PR merge) is
+# also a release: the version is bumped if it is already on npm (patch by default; put [minor] or
+# [major] in the head commit message to override), published via Trusted Publishing/OIDC, tagged,
+# and the bump committed back to main with [skip ci].
 on:
   push:
     branches: [main]
@@ -13,6 +12,11 @@ on:
 permissions:
   contents: write
   id-token: write
+
+# One release at a time, so two quick merges can't race on the version bump.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-test-publish:
@@ -36,6 +40,42 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Every push to main (and manual dispatch) is a release. If package.json's version is
+      # already on npm, bump it before building so the built artifact carries the new version.
+      # Default level is patch; put [minor] or [major] anywhere in the head commit message to
+      # choose another. A version someone bumped by hand and hasn't published yet is released
+      # as-is. PRs (where they run) only build and test.
+      - name: Bump version
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+        id: bump
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          MSG=$(git log -1 --format=%B)
+          LEVEL=patch
+          case "$MSG" in
+            *"[major]"*) LEVEL=major ;;
+            *"[minor]"*) LEVEL=minor ;;
+          esac
+          BUMPED=false
+          for i in 1 2 3 4 5; do
+            VERSION=$(node -p "require('./package.json').version")
+            if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+              npm version "$LEVEL" --no-git-tag-version >/dev/null
+              BUMPED=true
+            else
+              break
+            fi
+          done
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "Could not find an unpublished version after bumping -- giving up." >&2
+            exit 1
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "bumped=$BUMPED" >> "$GITHUB_OUTPUT"
+          echo "Releasing $NAME@$VERSION ($LEVEL bump: $BUMPED)"
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -45,44 +85,36 @@ jobs:
       - name: Test
         run: npm test
 
-      # Everything below only runs on a push to main, or a manual workflow_dispatch (the
-      # documented fallback for retrying a publish without touching package.json again).
-      - name: Check if this version needs publishing
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
-        id: pkg
-        run: |
-          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-          echo "name=$(node -p "require('./package.json').name")" >> "$GITHUB_OUTPUT"
-
-      - name: Check this version isn't already on npm
-        if: steps.pkg.outcome == 'success'
-        run: |
-          if npm view "${{ steps.pkg.outputs.name }}@${{ steps.pkg.outputs.version }}" version >/dev/null 2>&1; then
-            echo "${{ steps.pkg.outputs.name }}@${{ steps.pkg.outputs.version }} is already published -- nothing to do."
-            exit 0
-          fi
-          echo "proceed=true" >> "$GITHUB_ENV"
-
       # Trusted Publishing needs npm CLI >= 11.5.1; the bundled CLI on setup-node@v4's node-22
       # image isn't guaranteed to be new enough yet.
       - name: Ensure npm CLI supports Trusted Publishing (needs >= 11.5.1)
-        if: env.proceed == 'true'
+        if: steps.bump.outcome == 'success'
         run: npm install -g npm@latest
 
       # No NODE_AUTH_TOKEN / NPM_TOKEN here -- npm detects the OIDC token this workflow's
       # `id-token: write` permission lets it mint and exchanges it for a short-lived publish
       # token itself. This repo is public, so npm's automatic provenance also kicks in.
       - name: Publish to npm
-        if: env.proceed == 'true'
+        if: steps.bump.outcome == 'success'
         run: npm publish --provenance
 
-      - name: Tag this release
-        if: env.proceed == 'true'
+      # Commit the bump back to main and tag it. The commit is pushed with GITHUB_TOKEN, which
+      # does not start another workflow run, and carries [skip ci] as a second guard.
+      - name: Commit version bump and tag
+        if: steps.bump.outcome == 'success'
         run: |
-          TAG="v${{ steps.pkg.outputs.version }}"
+          TAG="v${{ steps.bump.outputs.version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "${{ steps.bump.outputs.bumped }}" = "true" ]; then
+            git add package.json
+            [ -f package-lock.json ] && git add package-lock.json
+            git commit -m "release: $TAG [skip ci]"
+          fi
           if git rev-parse "$TAG" >/dev/null 2>&1; then
-            echo "$TAG already exists locally -- skipping (probably a workflow_dispatch re-run)."
+            echo "$TAG already exists -- skipping tag."
           else
             git tag "$TAG"
-            git push origin "$TAG"
           fi
+          git pull --rebase origin main
+          git push origin HEAD:main "$TAG"
