@@ -32,6 +32,8 @@
     "dev": "tsx watch src/cli.ts",
     "start": "node dist/cli.js",
     "test": "vitest run",
+    "sync-executors": "node scripts/sync-executors.mjs",
+    "check-executors": "node scripts/sync-executors.mjs --check",
     "release": "node scripts/release.mjs",
     "gateway:publish": "node scripts/release.mjs"
   },

@@ -32,6 +32,9 @@ if (status) {
   process.exit(1);
 }
 
+// The vendored rotation executors must match the server's (docs/feature/10-more-rotation-providers.md).
+execFileSync("node", ["scripts/sync-executors.mjs", "--check"], { cwd: repoRoot, stdio: "inherit" });
+
 const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]).trim();
 if (branch !== "main") {
   console.error(`On branch "${branch}", not "main" -- ci.yml only publishes on pushes to main.`);

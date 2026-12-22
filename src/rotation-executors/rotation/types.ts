@@ -87,6 +87,65 @@ export interface RotationRetirementResult {
   summary: string;
 }
 
+/**
+ * Machine-readable description of one provider — the rotation template catalog
+ * (docs/feature/10-more-rotation-providers.md). Served by `GET /rotation/providers` and read by
+ * the CLI, web, MCP and Terraform, so none of them carries its own copy of the help text or the
+ * option list. Never contains a secret.
+ */
+export type RotationProviderCategory =
+  | 'database'
+  | 'cloud-iam'
+  | 'saas-api-key'
+  | 'source-control'
+  | 'registry'
+  | 'identity'
+  | 'custom';
+
+export interface RotationProviderOption {
+  name: string;
+  required: boolean;
+  /** credential material (admin connection string, admin key...) — write-only everywhere */
+  secret: boolean;
+  description: string;
+  /** set when the option is only read by retire() (e.g. azure's previousKeyId) */
+  retireOnly?: boolean;
+  /** a per-call override (newPassword, newValue) that a stored rotation config must not keep */
+  adHocOnly?: boolean;
+}
+
+export interface RotationProviderDescriptor {
+  name: string;
+  displayName: string;
+  category: RotationProviderCategory;
+  /** one paragraph: what the provider does */
+  description: string;
+  valueFormat: {
+    kind: 'raw' | 'json' | 'connection-string';
+    /** JSON Schema of the value when kind is json */
+    jsonSchema?: Record<string, unknown>;
+    example: string;
+  };
+  options: RotationProviderOption[];
+  /**
+   * What happens to the old credential: `depends` when the executor decides per call (mysql,
+   * generic-webhook), `none` for providers that never execute (anthropic-api-key).
+   */
+  previousCredential: 'retained' | 'cutover' | 'depends' | 'none';
+  /** false for retire-only helpers whose vendor API cannot mint a credential */
+  supportsExecute: boolean;
+  supportsRetire: boolean;
+  /** false when the provider must not be relayed through a Gateway */
+  gatewayCapable: boolean;
+  /** shortest schedule that makes sense, in minutes (issuance providers need < 60) */
+  minIntervalMinutes: number;
+  /** longest schedule allowed, in minutes — set when the credential expires by itself */
+  maxIntervalMinutes?: number;
+  /** the issued credential expires by itself after this many minutes (github installation tokens) */
+  credentialLifetimeMinutes?: number;
+  docsUrl?: string;
+}
+
 export interface RotationExecutor {
   /** provider id, matching the CLI's `--provider <name>` */
   name: string;
