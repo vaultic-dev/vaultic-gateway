@@ -14,7 +14,7 @@ Gateways older than this release fail those commands, so upgrade before assignin
 an environment that has dynamic secrets.
 
 This repo holds the Gateway only. The server, web app, and the rest of Vaultic live in the main
-[vaultic-dev/open-vaultic](https://github.com/vaultic-dev/open-vaultic) repo.
+Vaultic repo.
 
 ## Install & run
 
@@ -74,8 +74,7 @@ npm run build     # tsup -> dist/
 between the server (in-process) and this Gateway (relayed). It's bundled into `dist/` at build
 time rather than pulled in as an npm dependency, so this package builds and publishes standalone.
 If you're fixing a provider bug here, port the fix back to the canonical copy in
-[vaultic-dev/open-vaultic](https://github.com/vaultic-dev/open-vaultic)'s
-`packages/rotation-executors`.
+the main repo's `packages/rotation-executors`.
 
 ## License
 
