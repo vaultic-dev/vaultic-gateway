@@ -7,7 +7,7 @@ import type { RotationProviderDescriptor, RotationProviderOption } from './types
  * exactly one descriptor here.
  */
 
-// Relative: the docs are served under /docs on the same origin as the app (self-hosted too).
+// Relative: the docs are served under /docs on the same origin as the app.
 const DOCS = '/docs/integrations/rotation-providers/';
 
 const opt = (
